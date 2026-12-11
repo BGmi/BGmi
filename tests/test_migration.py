@@ -768,3 +768,25 @@ def test_update_database_migrates_scripts_without_version_file(scripts_db_missin
     assert "update_day" in cols_after
     assert "cover" in cols_after
     assert old_file.read_text() == __version__
+
+
+def test_update_database_without_version_file_does_not_create_db(tmp_path):
+    db_path = tmp_path / "missing.db"
+    old_file = tmp_path / "old"
+
+    with (
+        mock.patch.object(cfg, "db_path", db_path),
+        mock.patch("bgmi.lib.update.old_version_file", old_file),
+    ):
+        update_database()
+
+    assert not db_path.exists()
+    assert old_file.read_text() == __version__
+
+
+def test_normalize_json_list_ignores_null_items():
+    import json
+
+    from bgmi.lib.update import _normalize_json_list
+
+    assert json.loads(_normalize_json_list('[null, "370", "", 583]')) == ["370", "583"]

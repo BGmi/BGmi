@@ -316,6 +316,7 @@ def get_filter(bangumi: str = fastapi.Path()) -> Any:
     except NotFoundError as e:
         raise HTTPException(404, "bangumi not exists") from e
 
+    b = ctl.ensure_bangumi_subtitle_group(b)
     available_subtitle = table.Subtitle.get_subtitle_by_id(b.subtitle_group)
 
     return {
@@ -360,6 +361,7 @@ def update_filter(
         raise HTTPException(404, "bangumi not exists") from e
 
     if selected_subtitle is not None:
+        b = ctl.ensure_bangumi_subtitle_group(b)
         available_subtitle = {x.name: x.id for x in table.Subtitle.get_subtitle_by_id(b.subtitle_group)}
         for s in selected_subtitle:
             if s not in available_subtitle:
