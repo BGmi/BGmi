@@ -471,3 +471,322 @@ def test_scripts_table_migration(scripts_db_missing_cols):
     assert row[2] == 0
     assert row[3] == "Unknown"
     assert row[4] == ""
+
+
+def test_migrate_from_v4_preserves_comma_separated_subtitle_groups(tmp_path):
+    import json
+
+    db_path = tmp_path / "bangumi.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE bangumi (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            subtitle_group TEXT NOT NULL DEFAULT '',
+            keyword TEXT NOT NULL DEFAULT '',
+            update_time CHAR(5) NOT NULL DEFAULT 'Unknown',
+            cover TEXT NOT NULL DEFAULT '',
+            status INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE followed (
+            id INTEGER PRIMARY KEY,
+            bangumi_name TEXT NOT NULL UNIQUE,
+            episode INTEGER,
+            status INTEGER,
+            updated_time INTEGER
+        );
+        CREATE TABLE filter (
+            id INTEGER PRIMARY KEY,
+            bangumi_name TEXT NOT NULL UNIQUE,
+            subtitle TEXT,
+            include TEXT,
+            exclude TEXT,
+            regex TEXT
+        );
+        CREATE TABLE subtitle (
+            id TEXT NOT NULL PRIMARY KEY,
+            name TEXT NOT NULL
+        );
+        CREATE TABLE download (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            title TEXT NOT NULL,
+            episode INTEGER NOT NULL,
+            download TEXT NOT NULL,
+            status INTEGER NOT NULL
+        );
+
+        INSERT INTO subtitle (id, name) VALUES ('370', 'LoliHouse'), ('583', 'ANi');
+        INSERT INTO bangumi (id, name, subtitle_group, keyword, update_time, cover, status)
+        VALUES (1, 'Frieren', '370, 583', '3141', 'Fri', '/cover/1.jpg', 0);
+        INSERT INTO followed (id, bangumi_name, episode, status, updated_time)
+        VALUES (1, 'Frieren', 12, 1, 1700000000);
+        INSERT INTO filter (id, bangumi_name, subtitle, include, exclude, regex)
+        VALUES (1, 'Frieren', '370, 583', '1080P', NULL, NULL);
+        """
+    )
+    conn.close()
+
+    with mock.patch.object(cfg, "save_path", tmp_path / "save"), mock.patch("bgmi.lib.fetch.website"):
+        _migrate_from_v4(db=db_path)
+
+    conn = sqlite3.connect(db_path)
+    bangumi_row = conn.execute("SELECT id, subtitle_group FROM bangumi WHERE name = 'Frieren'").fetchone()
+    followed_row = conn.execute(
+        "SELECT subtitle, include, exclude FROM followed WHERE bangumi_name = 'Frieren'"
+    ).fetchone()
+    subtitle_rows = conn.execute("SELECT id, name FROM subtitle ORDER BY id").fetchall()
+    conn.close()
+
+    assert bangumi_row[0] == "3141"
+    assert json.loads(bangumi_row[1]) == ["370", "583"]
+    assert json.loads(followed_row[0]) == ["370", "583"]
+    assert json.loads(followed_row[1]) == ["1080P"]
+    assert json.loads(followed_row[2]) == []
+    assert subtitle_rows == [("370", "LoliHouse"), ("583", "ANi")]
+
+
+def test_migrate_from_v4_merges_leftover_filter_when_followed_already_v5(tmp_path):
+    import json
+
+    from bgmi.lib.update import _needs_v4_migration
+
+    db_path = tmp_path / "bangumi.db"
+    conn = create_v5_db(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE filter (
+            bangumi_name TEXT PRIMARY KEY,
+            subtitle TEXT,
+            include TEXT,
+            exclude TEXT,
+            regex TEXT
+        );
+        INSERT INTO bangumi (id, name, subtitle_group) VALUES ('3141', 'AnimeA', '["370", "583"]');
+        INSERT INTO bangumi (id, name, subtitle_group) VALUES ('3142', 'AnimeB', '["370", "583"]');
+        INSERT INTO followed (bangumi_name, episodes, status, subtitle, "include", "exclude", regex)
+        VALUES ('AnimeA', '[1]', 1, '[]', '[]', '[]', '');
+        INSERT INTO followed (bangumi_name, episodes, status, subtitle, "include", "exclude", regex)
+        VALUES ('AnimeB', '[1]', 1, '["583"]', '["4K"]', '[]', 'keep');
+        INSERT INTO filter (bangumi_name, subtitle, include, exclude, regex)
+        VALUES ('AnimeA', '370, 583', '1080P', 'HEVC', '.*CHS.*');
+        INSERT INTO filter (bangumi_name, subtitle, include, exclude, regex)
+        VALUES ('AnimeB', '370', '720P', 'BAD', 'override');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    assert _needs_v4_migration(db_path) is True
+
+    with mock.patch.object(cfg, "save_path", tmp_path / "save"), mock.patch("bgmi.lib.fetch.website"):
+        _migrate_from_v4(db=db_path)
+
+    conn = sqlite3.connect(db_path)
+    row_a = conn.execute(
+        'SELECT subtitle, "include", "exclude", regex FROM followed WHERE bangumi_name = \'AnimeA\''
+    ).fetchone()
+    row_b = conn.execute(
+        'SELECT subtitle, "include", "exclude", regex FROM followed WHERE bangumi_name = \'AnimeB\''
+    ).fetchone()
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+    conn.close()
+
+    assert "filter" not in tables
+    assert json.loads(row_a[0]) == ["370", "583"]
+    assert json.loads(row_a[1]) == ["1080P"]
+    assert json.loads(row_a[2]) == ["HEVC"]
+    assert row_a[3] == ".*CHS.*"
+
+    # Existing non-empty v5 values on AnimeB are preserved while empty exclude is back-filled
+    assert json.loads(row_b[0]) == ["583"]
+    assert json.loads(row_b[1]) == ["4K"]
+    assert json.loads(row_b[2]) == ["BAD"]
+    assert row_b[3] == "keep"
+
+
+def test_migrate_from_v4_without_filter_table(tmp_path):
+    import json
+
+    db_path = tmp_path / "bangumi.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE bangumi (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            subtitle_group TEXT NOT NULL DEFAULT '',
+            keyword TEXT NOT NULL DEFAULT '',
+            update_time CHAR(5) NOT NULL DEFAULT 'Unknown',
+            cover TEXT NOT NULL DEFAULT '',
+            status INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE followed (
+            id INTEGER PRIMARY KEY,
+            bangumi_name TEXT NOT NULL UNIQUE,
+            episode INTEGER,
+            status INTEGER,
+            updated_time INTEGER
+        );
+        CREATE TABLE download (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            title TEXT NOT NULL,
+            episode INTEGER NOT NULL,
+            download TEXT NOT NULL,
+            status INTEGER NOT NULL
+        );
+
+        INSERT INTO bangumi (id, name, subtitle_group, keyword, update_time, cover, status)
+        VALUES (1, 'NoFilterAnime', '370', '3141', 'Mon', '', 0);
+        INSERT INTO followed (id, bangumi_name, episode, status, updated_time)
+        VALUES (1, 'NoFilterAnime', 3, 1, 1000);
+        """
+    )
+    conn.close()
+
+    with mock.patch.object(cfg, "save_path", tmp_path / "save"), mock.patch("bgmi.lib.fetch.website"):
+        _migrate_from_v4(db=db_path)
+
+    conn = sqlite3.connect(db_path)
+    row = conn.execute("SELECT episodes, subtitle FROM followed WHERE bangumi_name = 'NoFilterAnime'").fetchone()
+    conn.close()
+    assert json.loads(row[0]) == [1, 2, 3]
+    assert json.loads(row[1]) == []
+
+
+def test_migrate_from_v4_handles_null_status_and_cover(tmp_path):
+    import json
+
+    db_path = tmp_path / "bangumi.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE bangumi (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            subtitle_group TEXT,
+            keyword TEXT,
+            update_time CHAR(5),
+            cover TEXT,
+            status INTEGER
+        );
+        CREATE TABLE followed (
+            id INTEGER PRIMARY KEY,
+            bangumi_name TEXT NOT NULL UNIQUE,
+            episode INTEGER,
+            status INTEGER,
+            updated_time INTEGER
+        );
+        CREATE TABLE filter (
+            bangumi_name TEXT PRIMARY KEY,
+            subtitle TEXT,
+            include TEXT,
+            exclude TEXT,
+            regex TEXT
+        );
+        CREATE TABLE download (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            title TEXT NOT NULL,
+            episode INTEGER NOT NULL,
+            download TEXT NOT NULL,
+            status INTEGER NOT NULL
+        );
+
+        INSERT INTO bangumi (id, name, subtitle_group, keyword, update_time, cover, status)
+        VALUES (1, 'NullableAnime', '370, 583', '3141', NULL, NULL, NULL);
+        INSERT INTO followed (id, bangumi_name, episode, status, updated_time)
+        VALUES (1, 'NullableAnime', NULL, NULL, NULL);
+        INSERT INTO filter (bangumi_name, subtitle, include, exclude, regex)
+        VALUES ('NullableAnime', '370', NULL, NULL, NULL);
+        """
+    )
+    conn.close()
+
+    with mock.patch.object(cfg, "save_path", tmp_path / "save"), mock.patch("bgmi.lib.fetch.website"):
+        _migrate_from_v4(db=db_path)
+
+    conn = sqlite3.connect(db_path)
+    b_row = conn.execute(
+        "SELECT id, subtitle_group, update_day, cover, status FROM bangumi WHERE name = 'NullableAnime'"
+    ).fetchone()
+    f_row = conn.execute(
+        "SELECT episodes, status, updated_time, subtitle FROM followed WHERE bangumi_name = 'NullableAnime'"
+    ).fetchone()
+    conn.close()
+
+    assert b_row == ("3141", '["370", "583"]', "Unknown", "", 0)
+    assert f_row is not None
+    assert json.loads(f_row[0]) == []
+    assert f_row[1] == 1
+    assert f_row[2] == 0
+    assert json.loads(f_row[3]) == ["370"]
+
+
+def test_migrate_from_v4_normalizes_bracketed_and_non_string_json_values(v4_db, tmp_path):
+    import json
+
+    conn = sqlite3.connect(v4_db)
+    conn.execute(
+        "UPDATE filter SET subtitle = '[370, 583]', include = '[1080p], [CHS]', exclude = '[1080]' "
+        "WHERE bangumi_name = 'TestAnime'"
+    )
+    conn.commit()
+    conn.close()
+
+    with mock.patch.object(cfg, "save_path", tmp_path / "save"), mock.patch("bgmi.lib.fetch.website"):
+        _migrate_from_v4(db=v4_db)
+
+    conn = sqlite3.connect(v4_db)
+    row = conn.execute(
+        'SELECT subtitle, "include", "exclude" FROM followed WHERE bangumi_name = \'TestAnime\''
+    ).fetchone()
+    conn.close()
+
+    assert json.loads(row[0]) == ["370", "583"]
+    assert json.loads(row[1]) == ["[1080p]", "[CHS]"]
+    assert json.loads(row[2]) == ["1080"]
+
+
+def test_update_database_migrates_scripts_without_version_file(scripts_db_missing_cols):
+    db_path = scripts_db_missing_cols
+    old_file = db_path.parent / "old"
+    assert not old_file.exists()
+
+    with (
+        mock.patch.object(cfg, "db_path", db_path),
+        mock.patch("bgmi.lib.update.old_version_file", old_file),
+        mock.patch("bgmi.lib.fetch.website"),
+    ):
+        update_database()
+
+    cols_after = _get_table_columns(db_path, "scripts")
+    assert "episodes" in cols_after
+    assert "updated_time" in cols_after
+    assert "update_day" in cols_after
+    assert "cover" in cols_after
+    assert old_file.read_text() == __version__
+
+
+def test_update_database_without_version_file_does_not_create_db(tmp_path):
+    db_path = tmp_path / "missing.db"
+    old_file = tmp_path / "old"
+
+    with (
+        mock.patch.object(cfg, "db_path", db_path),
+        mock.patch("bgmi.lib.update.old_version_file", old_file),
+    ):
+        update_database()
+
+    assert not db_path.exists()
+    assert old_file.read_text() == __version__
+
+
+def test_normalize_json_list_ignores_null_items():
+    import json
+
+    from bgmi.lib.update import _normalize_json_list
+
+    assert json.loads(_normalize_json_list('[null, "370", "", 583]')) == ["370", "583"]

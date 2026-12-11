@@ -431,3 +431,81 @@ def test_cal_download_cover_refreshes_invalid_badge_cover():
     fetch_single_bangumi.assert_called_once()
     download_cover.assert_called_once_with([cover_url])
     assert Bangumi.get(Bangumi.name == bangumi_name).cover == cover_url
+
+
+def test_add_fetches_subtitle_groups_when_missing():
+    from bgmi.lib.table import Subtitle
+    from bgmi.website.model import SubtitleGroup
+
+    bangumi_name = "Mikan Calendar Anime"
+    recreate_source_relatively_table()
+    with Session.begin() as tx:
+        tx.add(Bangumi(id="3141", name=bangumi_name, update_day="Fri", subtitle_group=[]))
+
+    detail = WebsiteBangumi(
+        id="3141",
+        name=bangumi_name,
+        update_day="Fri",
+        subtitle_group=[SubtitleGroup(id="370", name="LoliHouse"), SubtitleGroup(id="583", name="ANi")],
+    )
+    with mock.patch("bgmi.lib.controllers.website.fetch_single_bangumi", return_value=detail) as fetch_single:
+        r = ctl.add(bangumi_name, episode=0)
+
+    assert r["status"] == "success"
+    fetch_single.assert_called_once()
+    assert Bangumi.get(Bangumi.name == bangumi_name).subtitle_group == ["370", "583"]
+    assert {s.id: s.name for s in Subtitle.get_subtitle_by_id(["370", "583"])} == {"370": "LoliHouse", "583": "ANi"}
+    assert Followed.get(Followed.bangumi_name == bangumi_name).episodes == set()
+
+
+def test_add_skips_detail_fetch_when_subtitle_groups_present():
+    bangumi_name = "BangumiMoe Anime"
+    recreate_source_relatively_table()
+    with Session.begin() as tx:
+        tx.add(Bangumi(id="abc", name=bangumi_name, update_day="Mon", subtitle_group=["sg1"]))
+
+    with mock.patch("bgmi.lib.controllers.website.fetch_single_bangumi") as fetch_single:
+        r = ctl.add(bangumi_name, episode=0)
+
+    assert r["status"] == "success"
+    fetch_single.assert_not_called()
+
+
+def test_add_succeeds_when_detail_fetch_fails():
+    bangumi_name = "Offline Mikan Anime"
+    recreate_source_relatively_table()
+    with Session.begin() as tx:
+        tx.add(Bangumi(id="3142", name=bangumi_name, update_day="Sat", subtitle_group=[]))
+
+    with mock.patch(
+        "bgmi.lib.controllers.website.fetch_single_bangumi",
+        side_effect=RuntimeError("network error"),
+    ) as fetch_single:
+        r = ctl.add(bangumi_name, episode=0)
+
+    assert r["status"] == "success"
+    fetch_single.assert_called_once()
+    assert Followed.get(Followed.bangumi_name == bangumi_name).episodes == set()
+
+
+def test_filter_fetches_subtitle_groups_when_missing():
+    from bgmi.website.model import SubtitleGroup
+
+    bangumi_name = "Already Followed Mikan Anime"
+    recreate_source_relatively_table()
+    with Session.begin() as tx:
+        tx.add(Bangumi(id="3143", name=bangumi_name, update_day="Sun", subtitle_group=[]))
+        tx.add(Followed(bangumi_name=bangumi_name, episodes=set()))
+
+    detail = WebsiteBangumi(
+        id="3143",
+        name=bangumi_name,
+        update_day="Sun",
+        subtitle_group=[SubtitleGroup(id="370", name="LoliHouse")],
+    )
+    with mock.patch("bgmi.lib.controllers.website.fetch_single_bangumi", return_value=detail) as fetch_single:
+        r = ctl.filter_(bangumi_name)
+
+    assert r["status"] == "success"
+    fetch_single.assert_called_once()
+    assert r["data"]["subtitle_group"] == ["LoliHouse"]
