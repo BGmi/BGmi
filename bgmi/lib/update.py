@@ -51,7 +51,7 @@ def _normalize_json_list(val: object) -> str:
     if val is None:
         return "[]"
     if isinstance(val, list):
-        return json.dumps([str(item).strip() for item in val if str(item).strip()])
+        return json.dumps([str(item).strip() for item in val if item is not None and str(item).strip()])
 
     text = str(val).strip()
     if not text:
@@ -63,7 +63,7 @@ def _normalize_json_list(val: object) -> str:
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, list):
-            return json.dumps([str(item).strip() for item in parsed if str(item).strip()])
+            return json.dumps([str(item).strip() for item in parsed if item is not None and str(item).strip()])
 
     return json.dumps([item.strip() for item in text.split(",") if item.strip()])
 
@@ -120,6 +120,8 @@ def _merge_filter_into_followed(cursor: sqlite3.Cursor) -> None:
 
 def _migrate_scripts_table(db: Path = cfg.db_path) -> None:
     """Ensure scripts table has all expected v5 columns."""
+    if not db.exists():
+        return
     scripts_cols = _get_table_columns(db, "scripts")
     if scripts_cols:
         if "episodes" not in scripts_cols:
@@ -285,19 +287,21 @@ def _migrate_from_v4(db: Path = cfg.db_path) -> None:
     cursor.execute("DROP TABLE IF EXISTS filter")
 
     # --- fix non-JSON values in JSON columns ---
-    _fix_json_column(cursor, "bangumi", "id", "subtitle_group")
-    _fix_json_column(cursor, "followed", "bangumi_name", "subtitle")
-    _fix_json_column(cursor, "followed", "bangumi_name", '"include"')
-    _fix_json_column(cursor, "followed", "bangumi_name", '"exclude"')
-    cursor.execute("UPDATE followed SET episodes = '[]' WHERE episodes = '' OR episodes IS NULL")
+    if _table_exists(cursor, "bangumi"):
+        _fix_json_column(cursor, "bangumi", "id", "subtitle_group")
+    if _table_exists(cursor, "followed"):
+        _fix_json_column(cursor, "followed", "bangumi_name", "subtitle")
+        _fix_json_column(cursor, "followed", "bangumi_name", '"include"')
+        _fix_json_column(cursor, "followed", "bangumi_name", '"exclude"')
+        cursor.execute("UPDATE followed SET episodes = '[]' WHERE episodes = '' OR episodes IS NULL")
 
-    # Back-fill season numbers from bangumi names
-    from bgmi.lib.season import parse_season
+        # Back-fill season numbers from bangumi names
+        from bgmi.lib.season import parse_season
 
-    for row in cursor.execute("SELECT bangumi_name FROM followed").fetchall():
-        detected = parse_season(row[0])
-        if detected != 1:
-            cursor.execute("UPDATE followed SET season = ? WHERE bangumi_name = ?", (detected, row[0]))
+        for row in cursor.execute("SELECT bangumi_name FROM followed").fetchall():
+            detected = parse_season(row[0])
+            if detected != 1:
+                cursor.execute("UPDATE followed SET season = ? WHERE bangumi_name = ?", (detected, row[0]))
 
     conn.commit()
     conn.close()
