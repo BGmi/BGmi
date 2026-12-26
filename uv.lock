@@ -67,7 +67,7 @@ wheels = [
 
 [[package]]
 name = "bgmi"
-version = "5.0.2"
+version = "5.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "anime-episode-parser" },
