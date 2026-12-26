@@ -154,7 +154,7 @@ class DmhySource(BaseWebsite):
                 name = keyword
                 title = td_list[2].find("a", {"target": "_blank"}).get_text(strip=True)
                 download = td_list[3].a["href"]
-                episode = self.parse_episode(title)
+                episode, episode_count, is_batch = self.parse_episode_detail(title)
                 t = int(time.mktime(time.strptime(time_string, "%Y/%m/%d %H:%M")))
 
                 result.append(
@@ -163,6 +163,8 @@ class DmhySource(BaseWebsite):
                         title=title,
                         download=download,
                         episode=episode,
+                        episode_count=episode_count,
+                        is_batch=is_batch,
                         time=t,
                     )
                 )
@@ -234,7 +236,7 @@ class DmhySource(BaseWebsite):
                 time_string = td_list[0].span.string
                 title = td_list[2].find("a", {"target": "_blank"}).get_text(strip=True)
                 download = td_list[3].a["href"]
-                episode = self.parse_episode(title)
+                episode, episode_count, is_batch = self.parse_episode_detail(title)
                 t = int(time.mktime(time.strptime(time_string, "%Y/%m/%d %H:%M")))
 
                 subtitle_group = ""
@@ -252,6 +254,8 @@ class DmhySource(BaseWebsite):
                         subtitle_group=subtitle_group,
                         download=download,
                         episode=episode,
+                        episode_count=episode_count,
+                        is_batch=is_batch,
                         time=t,
                     )
                 )
@@ -310,7 +314,7 @@ class DmhySource(BaseWebsite):
                 name = keyword
                 title = td_list[2].find("a", {"target": "_blank"}).get_text(strip=True)
                 download = td_list[3].a["href"]
-                episode = self.parse_episode(title)
+                episode, episode_count, is_batch = self.parse_episode_detail(title)
                 t = int(time.mktime(time.strptime(time_string, "%Y/%m/%d %H:%M")))
                 subtitle_group = ""
 
@@ -338,6 +342,8 @@ class DmhySource(BaseWebsite):
                         subtitle_group=subtitle_group,
                         download=download,
                         episode=episode,
+                        episode_count=episode_count,
+                        is_batch=is_batch,
                         time=t,
                     )
                 )

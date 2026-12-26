@@ -1,5 +1,5 @@
 from operator import attrgetter
-from typing import List, Optional
+from typing import List, Optional, Set, Tuple
 
 import pydantic
 from pydantic import BaseModel, field_validator
@@ -13,18 +13,31 @@ class Episode(BaseModel):
     title: str
     download: str
     episode: int = 0
+    episode_count: int = 1
+    is_batch: bool = False
     time: int = 0
     subtitle_group: Optional[str] = None
     name: str = ""
 
+    @property
+    def is_single_episode(self) -> bool:
+        return not self.is_batch and self.episode > 0 and self.episode_count == 1
+
+    @property
+    def covered_episodes(self) -> Set[int]:
+        if self.episode > 0 and self.episode_count >= 1:
+            return set(range(self.episode, self.episode + self.episode_count))
+        return set()
+
     @staticmethod
     def remove_duplicated_bangumi(result: List["Episode"]) -> List["Episode"]:
         ret = []
-        episodes = list({i.episode for i in result})
+        seen: Set[Tuple[int, int, bool]] = set()
         for i in result:
-            if i.episode in episodes:
+            key = (i.episode, i.episode_count, i.is_batch)
+            if key not in seen:
+                seen.add(key)
                 ret.append(i)
-                del episodes[episodes.index(i.episode)]
 
         return ret
 

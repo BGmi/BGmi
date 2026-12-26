@@ -74,6 +74,11 @@ def download_episode(e: Episode) -> bool:
         task_uuid = str(uuid.uuid4())
         downloads_dir = cfg.save_path / ".downloads"
         save_path = downloads_dir / task_uuid
+    elif e.is_batch:
+        batch_dir = (
+            f"{e.episode}-{e.episode + e.episode_count - 1}" if e.episode > 0 and e.episode_count > 1 else "batch"
+        )
+        save_path = bangumi_save_path(e.name).joinpath(batch_dir)
     else:
         save_path = bangumi_save_path(e.name).joinpath(str(e.episode))
 
@@ -90,12 +95,16 @@ def download_episode(e: Episode) -> bool:
             Download.episode == e.episode,
             Download.title == e.title,
         )
+        download.is_batch = e.is_batch
+        download.episode_count = e.episode_count
     except Download.NotFoundError:
         download = Download(
             bangumi_name=e.name,
             download=e.download,
             episode=e.episode,
             title=e.title,
+            is_batch=e.is_batch,
+            episode_count=e.episode_count,
         )
 
     download.status = Download.STATUS_DOWNLOADING

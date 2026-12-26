@@ -301,6 +301,8 @@ class Download(Base):
     download: Mapped[str] = Column(Text, nullable=False)  # type: ignore
     status: Mapped[int] = Column(Integer, nullable=False)  # type: ignore
     task_id: Mapped[Optional[str]] = Column(Text, nullable=True)  # type: ignore
+    is_batch: Mapped[bool] = Column(sa.Boolean, nullable=False, default=False, server_default="0")  # type: ignore
+    episode_count: Mapped[int] = Column(Integer, nullable=False, default=1, server_default="1")  # type: ignore
 
     if TYPE_CHECKING:
 
@@ -313,6 +315,8 @@ class Download(Base):
             status: Optional[int] = None,
             id: Optional[int] = None,
             task_id: Optional[str] = None,
+            is_batch: bool = False,
+            episode_count: int = 1,
         ):
             super().__init__()
 

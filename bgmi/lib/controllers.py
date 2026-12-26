@@ -574,7 +574,7 @@ def update(names: List[str], download: Optional[bool] = False, not_ignore: bool 
             continue
 
         if not download:
-            following.episodes.update({x.episode for x in all_episode_data})
+            following.episodes.update({x.episode for x in all_episode_data if x.is_single_episode})
             following.save()
         else:
             download_episodes(all_episode_data, following)
@@ -584,6 +584,13 @@ def download_previous_failed_downloads() -> None:
     need_re_download = []
     failures = Download.get_all_downloads(status=Download.STATUS_NOT_DOWNLOAD)
     followings: Dict[str, Followed] = {x.bangumi_name: x for x in Followed.all()}
+    active_batch_bangumi = {
+        d.bangumi_name
+        for d in Download.all(
+            Download.is_batch.is_(True),
+            Download.status == Download.STATUS_DOWNLOADING,
+        )
+    }
 
     if failures:
         for fail in failures:
@@ -591,7 +598,15 @@ def download_previous_failed_downloads() -> None:
             if not following:
                 continue
 
-            if fail.episode in following.episodes:
+            if fail.is_batch:
+                if fail.bangumi_name in active_batch_bangumi:
+                    continue
+                if fail.episode > 0 and fail.episode_count > 1:
+                    expected = set(range(fail.episode, fail.episode + fail.episode_count))
+                    if expected.issubset(following.episodes):
+                        continue
+                active_batch_bangumi.add(fail.bangumi_name)
+            elif fail.episode in following.episodes:
                 continue
 
             need_re_download.append(fail)
@@ -603,15 +618,73 @@ def download_previous_failed_downloads() -> None:
                 Episode(
                     title=d.title,
                     episode=d.episode,
+                    episode_count=d.episode_count,
+                    is_batch=d.is_batch,
                     download=d.download,
                     name=d.bangumi_name,
                 )
             )
 
 
+def _download_batch_episodes(batch_episodes: List[Episode], following: Union[Followed, Scripts]) -> None:
+    active_batches = Download.all(
+        Download.bangumi_name == following.bangumi_name,
+        Download.is_batch.is_(True),
+        Download.status == Download.STATUS_DOWNLOADING,
+    )
+    if active_batches:
+        logger.info("Batch download already in progress for {}, skipping", following.bangumi_name)
+        return
+
+    completed_batches = Download.all(
+        Download.bangumi_name == following.bangumi_name,
+        Download.is_batch.is_(True),
+        Download.status == Download.STATUS_DOWNLOADED,
+    )
+    completed_keys = {(d.download, d.title) for d in completed_batches}
+
+    candidates: List[Episode] = []
+    for e in batch_episodes:
+        covered = e.covered_episodes
+        if covered:
+            if covered.issubset(following.episodes):
+                continue
+        elif (e.download, e.title) in completed_keys:
+            continue
+        candidates.append(e)
+
+    if not candidates:
+        return
+
+    candidates.sort(
+        key=lambda e: (
+            bool(e.covered_episodes),
+            len(e.covered_episodes - following.episodes),
+            e.episode_count,
+            e.time,
+        ),
+        reverse=True,
+    )
+
+    for candidate in candidates:
+        print_success(f"{following.bangumi_name} updated, batch: {candidate.title}")
+        if download_episode(candidate):
+            # Do NOT mark following.episodes here; postprocessor writes the actual moved episodes.
+            break
+
+
 def download_episodes(all_episode_data: List[Episode], following: Union[Followed, Scripts]) -> None:
+    single_episodes = [e for e in all_episode_data if e.is_single_episode]
+    batch_episodes = [e for e in all_episode_data if e.is_batch]
+
+    if not single_episodes:
+        if batch_episodes:
+            _download_batch_episodes(batch_episodes, following)
+        return
+
     groups: Dict[int, List[Episode]] = {
-        key: list(value) for key, value in itertools.groupby(all_episode_data, lambda x: x.episode)
+        key: list(value)
+        for key, value in itertools.groupby(sorted(single_episodes, key=lambda x: x.episode), lambda x: x.episode)
     }
 
     updated = False

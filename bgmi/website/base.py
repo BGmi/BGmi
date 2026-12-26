@@ -6,7 +6,7 @@ import sqlalchemy as sa
 
 from bgmi.config import cfg
 from bgmi.lib.table import Bangumi, Followed, NotFoundError, Session, Subtitle
-from bgmi.utils import parse_episode
+from bgmi.utils import parse_episode, parse_episode_detail
 from bgmi.website.model import Episode, WebsiteBangumi
 
 T = TypeVar("T", bound=dict)
@@ -14,6 +14,7 @@ T = TypeVar("T", bound=dict)
 
 class BaseWebsite:
     parse_episode = staticmethod(parse_episode)
+    parse_episode_detail = staticmethod(parse_episode_detail)
 
     @staticmethod
     def save_bangumi(data: WebsiteBangumi) -> None:
