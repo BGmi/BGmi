@@ -295,11 +295,24 @@ def _refresh_legacy_bangumi_ids_if_needed(db: Path = cfg.db_path) -> None:
         print_warning(f"Failed to refresh bangumi IDs (fix with `bgmi cal --update`): {e}")
 
 
+def _migrate_download_table(db: Path = cfg.db_path) -> None:
+    """Ensure download table has batch tracking columns."""
+    if not db.exists():
+        return
+    download_cols = _get_table_columns(db, "download")
+    if download_cols:
+        if "is_batch" not in download_cols:
+            exec_sql("ALTER TABLE download ADD COLUMN is_batch BOOLEAN NOT NULL DEFAULT 0", db=db)
+        if "episode_count" not in download_cols:
+            exec_sql("ALTER TABLE download ADD COLUMN episode_count INTEGER NOT NULL DEFAULT 1", db=db)
+
+
 def update_database() -> None:
     if not old_version_file.exists():
         if _needs_v4_migration(cfg.db_path):
             print_warning("Detected v4 database (no version file), performing migration to v5...")
             _migrate_from_v4(cfg.db_path)
+        _migrate_download_table(cfg.db_path)
         old_version_file.write_text(__version__, encoding="utf8")
         return
 
@@ -334,6 +347,8 @@ def update_database() -> None:
             exec_sql("ALTER TABLE scripts ADD COLUMN update_day TEXT NOT NULL DEFAULT 'Unknown'", db=cfg.db_path)
         if "cover" not in scripts_cols:
             exec_sql("ALTER TABLE scripts ADD COLUMN cover TEXT NOT NULL DEFAULT ''", db=cfg.db_path)
+
+    _migrate_download_table(cfg.db_path)
 
     # Older v5 prereleases copied the v4 local auto-increment id into bangumi.id.
     # Compare against the current data source once instead of guessing by id shape.

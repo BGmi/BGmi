@@ -13,7 +13,7 @@ from strsimpy.normalized_levenshtein import NormalizedLevenshtein
 
 from bgmi.config import cfg
 from bgmi.session import session as requests
-from bgmi.utils import parse_episode, print_info
+from bgmi.utils import parse_episode_detail, print_info
 from bgmi.website.base import BaseWebsite
 from bgmi.website.model import Episode, SubtitleGroup, WebsiteBangumi
 
@@ -128,12 +128,15 @@ def parse_episodes(content, bangumi_id, subtitle_list=None) -> List[Episode]:
             assert isinstance(magnet_link, bs4.Tag), "Magnet link not found or not a Tag"
 
             time_string = time_string_col.string or ""
+            episode, episode_count, is_batch = parse_episode_detail(title)
             result.append(
                 Episode(
                     download=magnet_link.attrs["data-clipboard-text"],
                     subtitle_group=str(subtitle_id),
                     title=title,
-                    episode=parse_episode(title),
+                    episode=episode,
+                    episode_count=episode_count,
+                    is_batch=is_batch,
                     time=int(time.mktime(time.strptime(time_string, "%Y/%m/%d %H:%M"))),
                 )
             )
@@ -371,13 +374,16 @@ class Mikanani(BaseWebsite):
                 pub_date = pub_date.split(".")[0]
                 pub_date_ts = int(datetime.datetime.strptime(pub_date, "%Y-%m-%dT%H:%M:%S").timestamp())
 
+                episode, episode_count, is_batch = self.parse_episode_detail(title)
                 result.append(
                     Episode(
                         download=str(yarl.URL(link).update_query({"dn": title})),
                         name=animate_name,
                         title=title,
                         subtitle_group=subtitle_group,
-                        episode=self.parse_episode(title),
+                        episode=episode,
+                        episode_count=episode_count,
+                        is_batch=is_batch,
                         time=pub_date_ts,
                     )
                 )
@@ -393,12 +399,15 @@ class Mikanani(BaseWebsite):
             title = tr.find("a", class_="magnet-link-wrap").text
             time_string = tr.find_all("td")[3].string
             u = yarl.URL(tr.find("a", class_="magnet-link").attrs.get("data-clipboard-text", ""))
+            episode, episode_count, is_batch = self.parse_episode_detail(title)
             result.append(
                 Episode(
                     download=str(u.update_query({"dn": title})),
                     name=keyword,
                     title=title,
-                    episode=self.parse_episode(title),
+                    episode=episode,
+                    episode_count=episode_count,
+                    is_batch=is_batch,
                     time=int(time.mktime(time.strptime(time_string, "%Y/%m/%d %H:%M"))),
                 )
             )

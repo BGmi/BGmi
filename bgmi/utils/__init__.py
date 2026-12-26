@@ -15,6 +15,7 @@ from pathlib import Path
 from shutil import move, rmtree
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, TypeVar
 
+import anime_episode_parser
 import requests
 import semver
 from anime_episode_parser import parse_episode as _parse_episode
@@ -222,21 +223,42 @@ def check_update(mark: bool = True) -> None:
         pass
 
 
-_separator_episode_pattern = re.compile(r"[★☆](?:第\s*)?(?P<episode>0*[1-9]\d{0,2})(?=[\s(（)）\]】★☆_.])")
-_bracketed_release_year_pattern = re.compile(r"[\[【(（]\s*(?:19|20)\d{2}\s*[\]】)）]")
+def parse_episode_detail(episode_title: str) -> Tuple[int, int, bool]:
+    """Parse episode start, episode count, and whether the title is a batch release.
+
+    Returns ``(episode, episode_count, is_batch)``:
+    - Single episode: ``(ep, 1, False)``
+    - Known-range batch: ``(start, count, True)`` where ``count > 1``
+    - Pure season-pack / unknown-range batch: ``(0, 0, True)``
+    - Unparseable: ``(0, 0, False)``
+    """
+    parse_info = getattr(anime_episode_parser, "parse_episode_info", None)
+    if callable(parse_info):
+        info = parse_info(episode_title)
+        start = info.start or 0
+        count = info.count or 0
+        if info.is_batch:
+            if start > 0 and count > 1:
+                return start, count, True
+            return 0, 0, True
+        if start > 0 and count == 1:
+            return start, 1, False
+        return 0, 0, False
+
+    # Compatibility fallback for anime-episode-parser == 0.0.15
+    s, c = _parse_episode(episode_title)
+    if c is not None and c > 1 and s is not None and s > 0:
+        return s, c, True
+    if c == 1 and s is not None and s > 0:
+        return s, 1, False
+    return 0, 0, False
 
 
 def parse_episode(episode_title: str) -> int:
-    episode_title = _bracketed_release_year_pattern.sub("", episode_title)
-    s, c = _parse_episode(episode_title)
-    if c == 1:
-        return s or 0
-
-    fallback = _separator_episode_pattern.search(episode_title)
-    if fallback is None:
-        return 0
-
-    return int(fallback.group("episode"))
+    episode, episode_count, is_batch = parse_episode_detail(episode_title)
+    if not is_batch and episode_count == 1:
+        return episode
+    return 0
 
 
 _slash_pattern = re.compile(r"/+")

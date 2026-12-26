@@ -133,12 +133,15 @@ class BangumiMoe(BaseWebsite):
                 if response:
                     response_data.extend(response["torrents"])
         for index, bangumi in enumerate(response_data):
+            episode, episode_count, is_batch = self.parse_episode_detail(bangumi["title"])
             ret.append(
                 Episode(
                     download=TORRENT_URL + bangumi["_id"] + "/download.torrent",
                     subtitle_group=bangumi["team_id"],
                     title=bangumi["title"],
-                    episode=self.parse_episode(bangumi["title"]),
+                    episode=episode,
+                    episode_count=episode_count,
+                    is_batch=is_batch,
                     time=int(
                         datetime.datetime.strptime(
                             bangumi["publish_time"].split(".")[0], "%Y-%m-%dT%H:%M:%S"
@@ -162,13 +165,16 @@ class BangumiMoe(BaseWebsite):
     def process_search_result(self, keyword, rows) -> list:
         result = []
         for info in rows:
+            episode, episode_count, is_batch = self.parse_episode_detail(info["title"])
             result.append(
                 Episode(
                     download=TORRENT_URL + info["_id"] + "/download.torrent",
                     name=keyword,
                     subtitle_group=info["team_id"],
                     title=info["title"],
-                    episode=self.parse_episode(info["title"]),
+                    episode=episode,
+                    episode_count=episode_count,
+                    is_batch=is_batch,
                     time=int(
                         time.mktime(
                             datetime.datetime.strptime(

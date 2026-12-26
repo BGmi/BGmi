@@ -5,7 +5,13 @@ from unittest import mock
 
 from bgmi.config import cfg
 from bgmi.front.index import get_player
-from bgmi.utils import _is_newer_version, episode_filter_regex, latest_github_release, parse_episode
+from bgmi.utils import (
+    _is_newer_version,
+    episode_filter_regex,
+    latest_github_release,
+    parse_episode,
+    parse_episode_detail,
+)
 from bgmi.website.model import Episode
 
 _episode_cases: List[Tuple[str, int]] = [
@@ -66,6 +72,14 @@ def test_episode_parse():
         assert (
             parse_episode(title) == episode
         ), f"\ntitle: {title!r}\nepisode: {episode}\nparsed episode: {parse_episode(title)}"
+
+
+def test_parse_episode_detail():
+    assert parse_episode_detail("[NEST] 愚者之夜 / Fool Night [01-12Fin][1080p][简繁日内封]") == (1, 12, True)
+    assert parse_episode_detail("[SubGroup] 愚者之夜 S01E01~12 [1080p][WEB-DL]") == (1, 12, True)
+    assert parse_episode_detail("[SubGroup] 愚者之夜 [S01][1080p]") == (0, 0, True)
+    assert parse_episode_detail("[SubGroup] Anime (2024-2025) [1080p][x265][10bit][A1B2C3D4]") == (0, 0, False)
+    assert parse_episode_detail("[NEST] Fool Night - 03 [1080p].mkv") == (3, 1, False)
 
 
 def test_remove_dupe():
