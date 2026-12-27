@@ -649,7 +649,7 @@ def _download_batch_episodes(batch_episodes: List[Episode], following: Union[Fol
         if covered:
             if covered.issubset(following.episodes):
                 continue
-        elif (e.download, e.title) in completed_keys:
+        elif following.episodes or (e.download, e.title) in completed_keys or completed_batches:
             continue
         candidates.append(e)
 
