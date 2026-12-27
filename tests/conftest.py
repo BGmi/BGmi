@@ -11,8 +11,8 @@ from bgmi.config import cfg
 from bgmi.lib.table import (
     Bangumi,
     Followed,
-    Session,
     Scripts,
+    Session,
     Subtitle,
     recreate_scripts_table,
     recreate_source_relatively_table,
@@ -50,33 +50,54 @@ def ensure_example_script():
         )
 
 
-@pytest.fixture()
+class _LazySourceCache:
+    """Session-scoped, per-source lazy cache isolating each data source."""
+
+    def __init__(self, loader):
+        self._loader = loader
+        self._cache = {}
+        self._errors = {}
+
+    def __getitem__(self, source_name):
+        if source_name in self._errors:
+            raise self._errors[source_name]
+        if source_name not in self._cache:
+            try:
+                self._cache[source_name] = self._loader(source_name)
+            except Exception as exc:
+                self._errors[source_name] = exc
+                raise
+        return self._cache[source_name]
+
+
+@pytest.fixture(scope="session")
 def _calendar_cache():
-    """Fetch calendar once per source, shared across fixtures."""
+    """Fetch calendar at most once per source per session, on demand."""
     import random
 
     from bgmi.lib.fetch import DATA_SOURCE_MAP
 
-    cache = {}
-    for source_name, source_cls in DATA_SOURCE_MAP.items():
-        bangumi_list = source_cls().fetch_bangumi_calendar()
+    def _load(source_name):
+        bangumi_list = DATA_SOURCE_MAP[source_name]().fetch_bangumi_calendar()
         assert bangumi_list, f"Calendar fetch returned empty for {source_name}"
+        bangumi_list = list(bangumi_list)
         random.shuffle(bangumi_list)
-        cache[source_name] = bangumi_list
-    return cache
+        return bangumi_list
+
+    return _LazySourceCache(_load)
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def data_source_bangumi_name(_calendar_cache):
-    return {source: [b.name for b in bl[:5]] for source, bl in _calendar_cache.items()}
+    return _LazySourceCache(lambda source: [b.name for b in _calendar_cache[source][:5]])
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def data_source_subtitle_name(_calendar_cache):
     from bgmi.lib.fetch import DATA_SOURCE_MAP
 
-    result = {}
-    for source_name, bangumi_list in _calendar_cache.items():
+    def _load(source_name):
+        bangumi_list = _calendar_cache[source_name]
         pairs = []
         for b in bangumi_list:
             if b.subtitle_group:
@@ -91,9 +112,9 @@ def data_source_subtitle_name(_calendar_cache):
                     pairs.append((b.name, info.subtitle_group[0].name))
                     if len(pairs) >= 5:
                         break
-        if pairs:
-            result[source_name] = pairs
-    return result
+        return pairs
+
+    return _LazySourceCache(_load)
 
 
 @pytest.fixture()
@@ -103,16 +124,6 @@ def _clean_bgmi():
     yield
     recreate_source_relatively_table()
     recreate_scripts_table()
-
-
-@pytest.fixture()
-def bangumi_names(data_source_bangumi_name):
-    return data_source_bangumi_name["bangumi_moe"]
-
-
-@pytest.fixture()
-def bangumi_subtitles(data_source_subtitle_name):
-    return [pair[1] for pair in data_source_subtitle_name["bangumi_moe"][:1]]
 
 
 @pytest.fixture()
