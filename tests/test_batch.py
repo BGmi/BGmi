@@ -142,6 +142,35 @@ class TestBatchDownloadStrategy:
         download_episodes([batch], Followed.get(Followed.bangumi_name == "愚者之夜"))
         assert mock_download_driver.add_download.call_count == 1
 
+    def test_unknown_range_batch_skipped_when_episodes_already_downloaded(
+        self, _followed_fool_night, mock_download_driver
+    ):
+        followed = Followed.get(Followed.bangumi_name == "愚者之夜")
+        followed.episodes = set(range(1, 13))
+        followed.save()
+
+        episodes = [
+            Episode(
+                name="愚者之夜",
+                title="[NEST] 愚者之夜 [01-12Fin][1080p]",
+                download="magnet:?xt=urn:btih:batch12",
+                episode=1,
+                episode_count=12,
+                is_batch=True,
+            ),
+            Episode(
+                name="愚者之夜",
+                title="愚者之夜 Fool Night (2026) [S01] [1080p x264]",
+                download="magnet:?xt=urn:btih:seasonpack2",
+                episode=0,
+                episode_count=0,
+                is_batch=True,
+            ),
+        ]
+
+        download_episodes(episodes, Followed.get(Followed.bangumi_name == "愚者之夜"))
+        mock_download_driver.add_download.assert_not_called()
+
     def test_failed_batch_retry_preserves_batch_flags(self, _followed_fool_night, mock_download_driver):
         with Session.begin() as tx:
             tx.add(
