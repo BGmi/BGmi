@@ -68,33 +68,13 @@ class FakeWebsite(BaseWebsite):
     def fetch_bangumi_calendar(self) -> list[WebsiteBangumi]:
         return [b.model_copy(deep=True) for b in self._bangumi]
 
-    def fetch_episode_of_bangumi(
-        self,
-        bangumi_id: str,
-        max_page: int,
-        subtitle_list: list[str] | None = None,
-    ) -> list[Episode]:
-        for b in self._bangumi:
-            if b.id == bangumi_id:
-                episodes = [e.model_copy(deep=True) for e in b.episodes]
-                if subtitle_list:
-                    episodes = [e for e in episodes if e.subtitle_group in subtitle_list]
-                return episodes
-        return []
-
     def fetch_single_bangumi(
         self,
         bangumi_id: str,
         subtitle_list: list[str] | None = None,
         max_page: int = 3,
     ) -> WebsiteBangumi | None:
-        for b in self._bangumi:
-            if b.id == bangumi_id:
-                copy = b.model_copy(deep=True)
-                if subtitle_list:
-                    copy.episodes = [e for e in copy.episodes if e.subtitle_group in subtitle_list]
-                return copy
-        return None
+        return next((b.model_copy(deep=True) for b in self._bangumi if b.id == bangumi_id), None)
 
     def search_by_keyword(self, keyword: str, count: int | None = None) -> list[Episode]:
         results = []

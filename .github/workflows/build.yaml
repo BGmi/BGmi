@@ -2,9 +2,8 @@ name: build
 
 on:
   push:
-    branches-ignore:
-      - renovate/**
-      - deepsource-*
+    branches:
+      - master
   pull_request: {}
 
 jobs:

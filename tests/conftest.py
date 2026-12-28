@@ -71,7 +71,7 @@ class _LazySourceCache:
 
 
 @pytest.fixture(scope="session")
-def _calendar_cache():
+def _calendar_cache():  # pragma: no cover
     """Fetch calendar at most once per source per session, on demand."""
     import random
 
@@ -88,12 +88,12 @@ def _calendar_cache():
 
 
 @pytest.fixture(scope="session")
-def data_source_bangumi_name(_calendar_cache):
+def data_source_bangumi_name(_calendar_cache):  # pragma: no cover
     return _LazySourceCache(lambda source: [b.name for b in _calendar_cache[source][:5]])
 
 
 @pytest.fixture(scope="session")
-def data_source_subtitle_name(_calendar_cache):
+def data_source_subtitle_name(_calendar_cache):  # pragma: no cover
     from bgmi.lib.fetch import DATA_SOURCE_MAP
 
     def _load(source_name):

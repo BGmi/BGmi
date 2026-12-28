@@ -2,9 +2,8 @@ name: lint
 
 on:
   push:
-    branches-ignore:
-      - renovate/**
-      - deepsource-*
+    branches:
+      - master
   pull_request: {}
 
 defaults:

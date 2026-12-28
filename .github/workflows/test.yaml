@@ -5,9 +5,8 @@ on:
     - cron: "1 1 1 * *" # monthly
   workflow_dispatch:
   push:
-    branches-ignore:
-      - renovate/**
-      - deepsource-*
+    branches:
+      - master
   pull_request: {}
   merge_group:
 
