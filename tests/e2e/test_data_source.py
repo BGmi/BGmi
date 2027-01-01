@@ -7,9 +7,9 @@ from bgmi.website.model import Episode, SubtitleGroup, WebsiteBangumi
 
 
 @pytest.mark.parametrize("source", DATA_SOURCE_MAP.keys())
-def test_info(source, data_source_bangumi_name):
+def test_info(source, _calendar_cache):
     w: BaseWebsite = DATA_SOURCE_MAP[source]()
-    bangumi_result = w.fetch_bangumi_calendar()
+    bangumi_result = _calendar_cache[source]
     assert bangumi_result, f"website {source} should return bangumi list"
     for bangumi in bangumi_result:
         assert bangumi.cover.startswith("https://") or bangumi.cover.startswith(
@@ -41,9 +41,8 @@ def test_search(source, data_source_bangumi_name):
 def test_search_tag(source, data_source_subtitle_name):
     w = DATA_SOURCE_MAP[source]()
 
-    assert source in data_source_subtitle_name, f"No subtitle data found for {source}"
-
     pairs = data_source_subtitle_name[source]
+    assert pairs, f"No subtitle data found for {source}"
     for bangumi_name, subtitle_name in pairs:
         try:
             search_result = w.search_by_tag(bangumi_name, subtitle_name, count=1)

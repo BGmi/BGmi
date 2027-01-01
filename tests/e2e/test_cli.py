@@ -1,3 +1,4 @@
+import time
 from unittest import mock
 
 import pytest
@@ -5,8 +6,115 @@ import pytest
 from bgmi.lib.table import Bangumi, Followed
 from bgmi.main import main_for_test
 from bgmi.script import ScriptRunner
-from bgmi.website.bangumi_moe import BangumiMoe
+from bgmi.website.base import BaseWebsite
+from bgmi.website.model import Episode, SubtitleGroup, WebsiteBangumi
 from tests.conftest import bangumi_name_1, bangumi_name_2
+
+
+class FakeWebsite(BaseWebsite):
+    """Deterministic in-memory website for offline CLI end-to-end tests."""
+
+    def __init__(self) -> None:
+        now = int(time.time())
+        self._subtitle_groups = [
+            SubtitleGroup(id="sg-1", name="MockSub"),
+            SubtitleGroup(id="sg-2", name="AltSub"),
+        ]
+        self._bangumi = [
+            WebsiteBangumi(
+                id="fake-1",
+                name="测试番剧A",
+                update_day="Mon",
+                cover="https://example.com/cover-a.jpg",
+                subtitle_group=self._subtitle_groups,
+                episodes=[
+                    Episode(
+                        name="测试番剧A",
+                        title="[MockSub] 测试番剧A [01][720P][MP4]",
+                        download="magnet:?xt=urn:btih:fakea01",
+                        episode=1,
+                        time=now,
+                        subtitle_group="sg-1",
+                    ),
+                    Episode(
+                        name="测试番剧A",
+                        title="[MockSub] 测试番剧A [02][1080P][MP4]",
+                        download="magnet:?xt=urn:btih:fakea02",
+                        episode=2,
+                        time=now,
+                        subtitle_group="sg-1",
+                    ),
+                ],
+            ),
+            WebsiteBangumi(
+                id="fake-2",
+                name="测试番剧B",
+                update_day="Tue",
+                cover="https://example.com/cover-b.jpg",
+                subtitle_group=[self._subtitle_groups[0]],
+                episodes=[
+                    Episode(
+                        name="测试番剧B",
+                        title="[MockSub] 测试番剧B [01][720P][MP4]",
+                        download="magnet:?xt=urn:btih:fakeb01",
+                        episode=1,
+                        time=now,
+                        subtitle_group="sg-1",
+                    ),
+                ],
+            ),
+        ]
+
+    def fetch_bangumi_calendar(self) -> list[WebsiteBangumi]:
+        return [b.model_copy(deep=True) for b in self._bangumi]
+
+    def fetch_single_bangumi(
+        self,
+        bangumi_id: str,
+        subtitle_list: list[str] | None = None,
+        max_page: int = 3,
+    ) -> WebsiteBangumi | None:
+        return next((b.model_copy(deep=True) for b in self._bangumi if b.id == bangumi_id), None)
+
+    def search_by_keyword(self, keyword: str, count: int | None = None) -> list[Episode]:
+        results = []
+        for b in self._bangumi:
+            for e in b.episodes:
+                if keyword in e.title or keyword in b.name:
+                    results.append(e.model_copy(deep=True))
+        return results
+
+    def search_by_tag(
+        self,
+        tag: str,
+        subtitle: str | None = None,
+        count: int | None = None,
+    ) -> list[Episode]:
+        results = self.search_by_keyword(tag, count=count)
+        if subtitle:
+            results = [e for e in results if subtitle in e.title]
+        return results
+
+
+@pytest.fixture(autouse=True)
+def _fake_website():
+    fake = FakeWebsite()
+    with (
+        mock.patch("bgmi.lib.fetch.website", fake),
+        mock.patch("bgmi.lib.controllers.website", fake),
+        mock.patch("bgmi.main.website", fake),
+    ):
+        yield fake
+
+
+@pytest.fixture()
+def bangumi_names(_fake_website):
+    return [b.name for b in _fake_website.fetch_bangumi_calendar()]
+
+
+@pytest.fixture()
+def bangumi_subtitles(_fake_website):
+    return [sg.name for sg in _fake_website.fetch_bangumi_calendar()[0].subtitle_group[:1]]
 
 
 def test_gen_nginx_conf():
@@ -15,9 +123,9 @@ def test_gen_nginx_conf():
 
 @pytest.mark.usefixtures("_clean_bgmi")
 def test_cal_force_update():
-    class MockWebsite(BangumiMoe):
+    class MockWebsite(FakeWebsite):
         def fetch_bangumi_calendar(self):
-            bangumi = BangumiMoe().fetch_bangumi_calendar()
+            bangumi = super().fetch_bangumi_calendar()
             bangumi[0].update_day = "Unknown"
             return bangumi
 
