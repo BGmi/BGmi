@@ -240,6 +240,27 @@ def test_filter():
 
 
 @pytest.mark.usefixtures("_ensure_data")
+def test_get_filter_fetches_subtitle_groups_when_missing():
+    from bgmi.website.model import SubtitleGroup, WebsiteBangumi
+
+    with Session.begin() as tx:
+        tx.add(Followed(bangumi_name=bangumi_2, episodes=set()))
+
+    detail = WebsiteBangumi(
+        id="2",
+        name=bangumi_2,
+        update_day="Unknown",
+        subtitle_group=[SubtitleGroup(id="370", name="LoliHouse"), SubtitleGroup(id="583", name="ANi")],
+    )
+    with mock.patch("bgmi.lib.controllers.website.fetch_single_bangumi", return_value=detail) as fetch_single:
+        r = client.get(f"/api/admin/filter/{quote(bangumi_2)}", headers=headers)
+
+    assert r.status_code == 200, r.text
+    fetch_single.assert_called_once()
+    assert sorted(r.json()["available_subtitle"]) == ["ANi", "LoliHouse"]
+
+
+@pytest.mark.usefixtures("_ensure_data")
 def test_index():
     with mock.patch("bgmi.front.routes.get_player") as get_player_mock:
         response = client.get("/api/index/index")

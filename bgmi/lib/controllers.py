@@ -55,6 +55,27 @@ def _season_display_note(
     return f"{season_note}; path display name normalized to {auto_display_name}"
 
 
+def ensure_bangumi_subtitle_group(bangumi_obj: Bangumi) -> Bangumi:
+    """Fetch bangumi details when calendar data does not include subtitle groups (e.g. Mikan)."""
+    if bangumi_obj.subtitle_group:
+        return bangumi_obj
+
+    try:
+        info = website.fetch_single_bangumi(bangumi_obj.id, max_page=cfg.max_path)
+    except Exception as e:
+        logger.warning("Failed to fetch bangumi details for {}: {}", bangumi_obj.name, e)
+        return bangumi_obj
+
+    if info is not None:
+        website.save_bangumi(info)
+        try:
+            return Bangumi.get(Bangumi.name == bangumi_obj.name)
+        except Bangumi.NotFoundError:
+            return bangumi_obj
+
+    return bangumi_obj
+
+
 def add(
     name: str,
     episode: Optional[int] = 0,
@@ -142,6 +163,7 @@ def add(
         followed_obj.episodes = {e.episode for e in episodes}  # type: ignore
     else:
         followed_obj.episodes = set(range(1, episode + 1))
+        ensure_bangumi_subtitle_group(bangumi_obj)
 
     followed_obj.save()
 
@@ -176,6 +198,8 @@ def filter_(
             name=bangumi_obj.name
         )
         return result
+
+    bangumi_obj = ensure_bangumi_subtitle_group(bangumi_obj)
 
     if subtitle is not None:
         _subtitle = [s.strip() for s in subtitle.split(",")]
