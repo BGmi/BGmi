@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 from pydantic import ValidationError
 
@@ -38,3 +40,13 @@ def test_config_get_handles_path_below_scalar(tmp_path, monkeypatch, capsys):
 
     assert exc_info.value.code == 0
     assert capsys.readouterr().out == "config max_path.label {}\n"
+
+
+def test_config_save_with_none_values(tmp_path):
+    cfg = Config()
+    config_file = tmp_path / "config.toml"
+    with patch("bgmi.config.CONFIG_FILE_PATH", config_file):
+        cfg.save()
+        assert config_file.exists()
+        content = config_file.read_text(encoding="utf8")
+        assert len(content) > 0
